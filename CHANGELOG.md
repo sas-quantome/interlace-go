@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.1.0-rc.5](https://github.com/sas-quantome/interlace-go/compare/v1.0.0-rc.5...v1.1.0-rc.5) (2026-11-29)
+## [1.1.0-rc](https://github.com/sas-quantome/interlace-go/compare/v1.0.0-rc.5...v1.1.0-rc) (2026-11-29)
 
 
 ### Features
