@@ -48,10 +48,9 @@ type Container struct {
 	Path                              string
 	SUK, SDK, UUK, UDK, Fit, Found    bool
 	IsCat, IsSet, IsEnu, IsBit, IsNuc bool
-	FindOneOnly, FromAt, Expand       bool
-	Prewarm                           bool // Issue MADV_WILLNEED to warm OS page cache from cold storage
+	Expand, Prewarm                   bool // Issue MADV_WILLNEED to warm OS page cache from cold storage
 	Epsilon                           float64
-	Len, At                           int
+	Len, At, FindMax                  int
 	Ope                               OperatorType
 	DataType                          byte
 	Index                             []int
@@ -348,22 +347,22 @@ func (co *Container) GetDataFromFile(altDirPath string, ignoreVersion bool) {
 	}
 }
 
-func (co *Container) resetSearch(term any, operator OperatorType, findOneOnly, fromAt bool) bool {
+func (co *Container) resetSearch(term any, operator OperatorType, startAt, findMax int) bool {
 	if co.Err != nil {
 		return false
 	}
 	co.Term = term
 	co.Ope = operator
-	co.FindOneOnly = findOneOnly
-	co.FromAt = fromAt
-	co.Found = false
 	co.Index = co.Index[:0] // Reuse capacity
-	if !fromAt {
-		co.At = 0
+	co.At = max(startAt, 0)
+	if findMax > 0 {
+		co.FindMax = findMax
+	} else {
+		co.FindMax = math.MaxInt
 	}
+	co.Found = false
 
 	if co.IsNuc {
-		co.Found = false
 		return false
 	}
 
@@ -371,8 +370,8 @@ func (co *Container) resetSearch(term any, operator OperatorType, findOneOnly, f
 }
 
 // Search routes the search request to the appropriate generic handler, converts the term to the appropriate type.
-func (co *Container) Search(term string, operator OperatorType, findOneOnly, fromAt bool) {
-	if !co.resetSearch(term, operator, findOneOnly, fromAt) {
+func (co *Container) Search(term string, operator OperatorType, startAt, findMax int) {
+	if !co.resetSearch(term, operator, startAt, findMax) {
 		return
 	}
 
@@ -426,8 +425,8 @@ func (co *Container) Search(term string, operator OperatorType, findOneOnly, fro
 }
 
 // SearchAny routes the search request to the appropriate generic handler.
-func (co *Container) SearchAny(term any, operator OperatorType, findOneOnly, fromAt bool) {
-	if !co.resetSearch(term, operator, findOneOnly, fromAt) {
+func (co *Container) SearchAny(term any, operator OperatorType, startAt, findMax int) {
+	if !co.resetSearch(term, operator, startAt, findMax) {
 		return
 	}
 
@@ -464,9 +463,9 @@ func searchSorted[T cmp.Ordered](co *Container, data []T, term T) {
 	// Binary Search
 	i := sort.Search(len(data), func(i int) bool { return data[i] >= term })
 
-	// If FromAt flag is set, we might need to ignore matches before 'At'.
+	// If At > 0, we might need to ignore matches before 'At'.
 	startIdx := i
-	if co.FromAt && !co.SUK {
+	if co.At > 0 && !co.SUK {
 		// In sorted duplicate keys, we might have found a match *before* our current At position.
 		// However, standard binary search finds the *first* occurrence.
 		// If we need to resume, we must ensure we are past co.At.
@@ -478,14 +477,11 @@ func searchSorted[T cmp.Ordered](co *Container, data []T, term T) {
 	// Check if we found anything valid
 	if startIdx < len(data) && data[startIdx] == term {
 		// Scan forward to find all duplicates
-		for j := startIdx; j < len(data); j++ {
+		for j := startIdx; j < len(data) && len(co.Index) < co.FindMax; j++ {
 			if data[j] != term {
 				break
 			}
 			co.addIndex(j)
-			if co.FindOneOnly {
-				return
-			}
 		}
 	}
 }
@@ -493,11 +489,11 @@ func searchSorted[T cmp.Ordered](co *Container, data []T, term T) {
 // searchUnsorted performs linear search (O(n)).
 func searchUnsorted[T cmp.Ordered](co *Container, data []T, term T) {
 	start := 0
-	if co.FromAt {
+	if co.At > 0 {
 		start = co.At + 1
 	}
 
-	for i := start; i < len(data); i++ {
+	for i := start; i < len(data) && len(co.Index) < co.FindMax; i++ {
 		match := false
 		val := data[i]
 
@@ -534,9 +530,6 @@ func searchUnsorted[T cmp.Ordered](co *Container, data []T, term T) {
 
 		if match {
 			co.addIndex(i)
-			if co.FindOneOnly {
-				return
-			}
 		}
 	}
 }
@@ -562,7 +555,7 @@ func (co *Container) SearchNucLocation(x int) int {
 // searchFloat handles float-specific logic (epsilon).
 func searchFloat(co *Container, data []float64, term float64) {
 	start := 0
-	if co.FromAt {
+	if co.At > 0 {
 		start = co.At + 1
 	}
 
@@ -576,7 +569,7 @@ func searchFloat(co *Container, data []float64, term float64) {
 		// Use standard loop.
 	}
 
-	for i := start; i < len(data); i++ {
+	for i := start; i < len(data) && len(co.Index) < co.FindMax; i++ {
 		val := data[i]
 		match := false
 
@@ -599,9 +592,6 @@ func searchFloat(co *Container, data []float64, term float64) {
 
 		if match {
 			co.addIndex(i)
-			if co.FindOneOnly {
-				return
-			}
 		}
 	}
 }
